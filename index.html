@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>내 택배 찾기</title>
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-title" content="내 택배">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* 한 화면 도구: 위에 내 정보, 가운데 카메라, 아래 큰 버튼. 택배실에서 한 손으로 쓴다. */
+  --bg:#12161c; --panel:#1b222b; --line:#2d3743; --ink:#eef1f4; --dim:#9aa7b4;
+  --kraft:#d8a763; --found:#2fd27a; --maybe:#f2b632; --bad:#ff7a6b;
+  --body:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.45;-webkit-text-size-adjust:100%}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--kraft);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{max-width:560px;margin:0 auto;padding:12px 16px 24px;display:flex;flex-direction:column;gap:12px;min-height:100%}
+</style>
+</head>
+<body>
+<div class="app">
+
+<style>
+.top{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.top h1{font-size:20px;font-weight:700;margin:0;letter-spacing:-.01em}
+.top h1 span{color:var(--kraft)}
+.engine{font-size:13px;color:var(--dim);text-align:right}
+</style>
+<header class="top">
+  <h1>내 택배 <span>찾기</span></h1>
+  <div class="engine" id="engine" role="status">글자 인식 준비 중…</div>
+</header>
+
+<style>
+.me{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;grid-template-columns:1fr 104px;gap:10px}
+.me label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--dim);min-width:0}
+.me input{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:17px;font-weight:500;text-transform:uppercase}
+.me input::placeholder{color:#5d6a78;text-transform:none;font-weight:400}
+.me p{grid-column:1/-1;margin:0;font-size:13px;color:var(--dim)}
+</style>
+<section class="me" aria-label="내 정보">
+  <label for="myaddr">건물 주소 (번지와 길 이름)
+    <input id="myaddr" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="예: 123 MAIN ST">
+  </label>
+  <label for="myapt">호수 (Apt)
+    <input id="myapt" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="예: 5B">
+  </label>
+  <p>도시와 우편번호는 빼고 번지와 길 이름만 적으세요. 주소와 호수가 둘 다 보여야 내 것으로 알립니다. 이 휴대폰에만 저장됩니다.</p>
+</section>
+
+<style>
+.stage{position:relative;margin:0 auto;width:100%;aspect-ratio:3/4;max-height:62vh;background:#0b0e12;border:2px solid var(--line);border-radius:14px;overflow:hidden;transition:border-color .15s}
+.stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.stage video{object-fit:fill}
+.stage[data-level="found"]{border-color:var(--found);box-shadow:0 0 0 4px rgba(47,210,122,.35)}
+.stage[data-level="maybe"]{border-color:var(--maybe)}
+.idle{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;color:var(--dim)}
+.idle svg{width:120px;height:auto}
+.idle b{color:var(--ink);font-size:17px}
+.flash{position:absolute;inset:0;background:var(--found);opacity:0;pointer-events:none}
+.flash.on{animation:fl .9s ease-out}
+@keyframes fl{0%{opacity:.85}100%{opacity:0}}
+.live{position:absolute;top:8px;left:8px;background:rgba(0,0,0,.6);border-radius:99px;padding:3px 10px;font-size:12px;display:none;align-items:center;gap:6px}
+.live i{width:8px;height:8px;border-radius:50%;background:var(--bad);animation:bl 1s infinite}
+@keyframes bl{50%{opacity:.2}}
+.stage.cam .live{display:flex}
+</style>
+<div class="stage" id="stage">
+  <div class="idle" id="idle">
+    <svg viewBox="0 0 120 90" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <rect x="14" y="26" width="92" height="56" rx="3" stroke="#d8a763"/><path d="M14 40h92M54 26v14M66 26v14" stroke="#d8a763"/>
+      <rect x="30" y="50" width="44" height="24" rx="2"/><path d="M36 58h24M36 64h32M36 69h18"/>
+      <path d="M6 14V6h8M114 14V6h-8"/>
+    </svg>
+    <b>라벨을 화면에 크게 비추세요</b>
+    <span>주소와 호수가 보이면 삐삐삐 소리가 나고 화면이 초록색으로 번쩍입니다.</span>
+  </div>
+  <video id="video" playsinline muted hidden></video>
+  <canvas id="photo" hidden></canvas>
+  <canvas id="boxes"></canvas>
+  <div class="live"><i></i>카메라 켜짐</div>
+  <div class="flash" id="flash"></div>
+</div>
+
+<style>
+.result{border-radius:12px;padding:12px 14px;background:var(--panel);border:1px solid var(--line);display:flex;flex-direction:column;gap:2px;min-height:68px}
+.result strong{font-size:20px;font-weight:700}
+.result span{font-size:14px;color:var(--dim);overflow-wrap:anywhere}
+.result[data-level="found"]{background:var(--found);border-color:var(--found);color:#062513}
+.result[data-level="found"] span{color:#0b3a20}
+.result[data-level="maybe"]{border-color:var(--maybe)}
+.result[data-level="maybe"] strong{color:var(--maybe)}
+.result[data-level="error"] strong{color:var(--bad)}
+</style>
+<div class="result" id="result" role="status" aria-live="polite">
+  <strong id="rtitle">먼저 위에 주소와 호수를 적으세요</strong>
+  <span id="rsub">그다음 아래의 스캔 시작을 누릅니다.</span>
+</div>
+
+<style>
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.btns button{min-height:54px;border-radius:12px;border:1px solid var(--line);background:var(--panel);font-size:16px;font-weight:500;padding:8px 10px;cursor:pointer}
+.btns button:active{transform:translateY(1px)}
+.btns .go{grid-column:1/-1;background:var(--kraft);border-color:var(--kraft);color:#221704;font-size:19px;font-weight:700;min-height:60px}
+.btns .go.stop{background:var(--panel);color:var(--ink);border-color:var(--bad)}
+.btns button[hidden]{display:none}
+.btns button[aria-pressed="true"]{border-color:var(--kraft);color:var(--kraft)}
+.tips{margin:0;padding:0 0 0 18px;font-size:13px;color:var(--dim);display:flex;flex-direction:column;gap:4px}
+</style>
+<div class="btns">
+  <button class="go" id="go" type="button">스캔 시작</button>
+  <button id="shot" type="button">사진 찍어서 찾기</button>
+  <button id="torch" type="button" aria-pressed="false" hidden>손전등 켜기</button>
+  <button id="beep" type="button">소리 시험</button>
+</div>
+<input id="file" type="file" accept="image/*" capture="environment" hidden>
+<ul class="tips">
+  <li>라벨 한 장이 화면을 거의 채우게, 글자가 똑바로 서도록 비추면 잘 읽습니다. 맞는 글자에는 초록 상자가 쳐집니다. 한 번 읽는 데 1~3초 걸립니다.</li>
+  <li>소리가 안 나면 휴대폰 옆의 무음 스위치를 끄고 볼륨을 올리세요.</li>
+  <li>카메라가 안 켜지면 사진 찍어서 찾기를 쓰세요. 상자 여러 개를 한 장에 찍어도 됩니다.</li>
+</ul>
+
+</div>
+
+<script src="vendor/tesseract.min.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const el = {name:$("myaddr"), apt:$("myapt"), stage:$("stage"), idle:$("idle"), video:$("video"), photo:$("photo"),
+  boxes:$("boxes"), flash:$("flash"), result:$("result"), rtitle:$("rtitle"), rsub:$("rsub"), go:$("go"),
+  shot:$("shot"), torch:$("torch"), beep:$("beep"), file:$("file"), engine:$("engine")};
+
+/* ---------- 내 정보 저장 ---------- */
+const KEY = "mailscan.me.v1";
+try { const s = JSON.parse(localStorage.getItem(KEY) || "{}"); el.name.value = s.addr || ""; el.apt.value = s.apt || ""; } catch (e) {}
+function saveMe(){ try { localStorage.setItem(KEY, JSON.stringify({addr: el.name.value, apt: el.apt.value})); } catch (e) {} idleText(); }
+el.name.addEventListener("input", saveMe); el.apt.addEventListener("input", saveMe);
+
+/* ---------- 글자 맞춰 보기 ---------- */
+const APT_WORDS = ["APT","APARTMENT","UNIT","STE","SUITE","RM","ROOM","FL","FLOOR","NO"];
+function norm(s){ return String(s).toUpperCase().normalize("NFKD").replace(/#/g," APT ").replace(/[^A-Z0-9]+/g," ").trim(); }
+function toks(s){ const n = norm(s); return n ? n.split(" ") : []; }
+// 인식기가 자주 헷갈리는 글자를 같은 것으로 본다
+function canon(t){ return t.replace(/[O]/g,"0").replace(/[IL]/g,"1").replace(/S/g,"5").replace(/B/g,"8").replace(/Z/g,"2"); }
+function dist1(a,b){ // 글자 하나 차이까지
+  if (a === b) return true;
+  const la = a.length, lb = b.length;
+  if (Math.abs(la-lb) > 1) return false;
+  let i = 0; while (i < la && i < lb && a[i] === b[i]) i++;
+  if (la === lb) return a.slice(i+1) === b.slice(i+1);
+  return la > lb ? a.slice(i+1) === b.slice(i) : a.slice(i) === b.slice(i+1);
+}
+function tokEq(want, got){
+  if (want === got || canon(want) === canon(got)) return true;
+  return want.length >= 5 && dist1(want, got);
+}
+const ST_WORDS = ["ST","STREET","AVE","AVENUE","AV","RD","ROAD","BLVD","BOULEVARD","DR","DRIVE","LN","LANE","PL","PLACE","CT","COURT","WAY","TER","TERRACE","PKWY","HWY","N","S","E","W","NORTH","SOUTH","EAST","WEST"];
+function parseMe(addrStr, aptStr){
+  const addr = toks(addrStr).filter(t => !ST_WORDS.includes(t) && !APT_WORDS.includes(t) && (t.length >= 2 || /\d/.test(t)));
+  const apt = toks(aptStr).filter(t => !APT_WORDS.includes(t)).join("");
+  return {addr, apt, names: addr.length ? [addr] : []};
+}
+function aptAt(me, T, i){ // T[i]에서 호수가 보이는가
+  if (!me.apt) return false;
+  const a = me.apt, t = T[i], prev = T[i-1] || "";
+  const numeric = /^\d+$/.test(a);
+  const soft = x => x.replace(/O/g,"0").replace(/[IL]/g,"1"); // 호수는 5B와 58처럼 이웃과 헷갈리면 안 되니 덜 너그럽게
+  const eq = x => x === a || soft(x) === soft(a);
+  for (const w of APT_WORDS) if (t.startsWith(w) && t.length > w.length && eq(t.slice(w.length))) return true; // APT5B
+  const joined = t + (T[i+1] || "");
+  const hit = eq(t) || (t.length < a.length && eq(joined)); // "5 B"
+  if (!hit) return false;
+  // 숫자만 있는 호수는 APT/UNIT/# 뒤나 길 이름 바로 뒤에 있을 때만
+  return numeric ? (APT_WORDS.includes(prev) || ST_WORDS.includes(prev) || me.addr.some(w => !/^\d+$/.test(w) && tokEq(w, prev))) : true;
+}
+// 결과: level = found | maybe | same(같은 건물 다른 호수) | none
+function judge(me, text){
+  const T = toks(text), n = me.addr.length;
+  const hit = me.addr.filter(w => T.some(t => tokEq(w, t)));
+  const addr = n > 0 && hit.length >= (n <= 2 ? n : Math.max(2, Math.ceil(n * .7)));
+  let apt = false; for (let i = 0; i < T.length; i++) if (aptAt(me, T, i)) { apt = true; break; }
+  let level = "none";
+  if ((addr && apt) || (addr && !me.apt) || (apt && !n)) level = "found";
+  else if (apt) level = "maybe";
+  else if (addr) level = "same";
+  return {level, name: addr ? hit : null, addr, apt};
+}
+function wordHit(me, w, prevW, nextW){
+  const mine = toks(w); if (!mine.length) return false;
+  if (me.addr.some(a => mine.some(x => tokEq(a, x)))) return true;
+  const T = [...toks(prevW||""), ...mine, ...toks(nextW||"")], off = toks(prevW||"").length;
+  for (let i = off; i < off + mine.length; i++) if (aptAt(me, T, i)) return true;
+  return false;
+}
+window.__judge = (n,a,t) => judge(parseMe(n,a), t);
+
+/* ---------- 소리와 빛 ---------- */
+let actx = null;
+function audio(){ // 버튼을 누를 때 불러야 아이폰에서 소리가 난다
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === "suspended") actx.resume(); } catch (e) {}
+  return actx;
+}
+function tone(freq, at, len, vol){
+  if (!actx) return;
+  const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime + at;
+  o.type = "square"; o.frequency.value = freq;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .01); g.gain.setValueAtTime(vol, t + len - .03); g.gain.linearRampToValueAtTime(0, t + len);
+  o.connect(g).connect(actx.destination); o.start(t); o.stop(t + len + .02);
+}
+function alertFound(){
+  tone(880,0,.14,.5); tone(1175,.17,.14,.5); tone(1568,.34,.3,.5);
+  el.flash.classList.remove("on"); void el.flash.offsetWidth; el.flash.classList.add("on");
+  try { navigator.vibrate && navigator.vibrate([120,60,120,60,300]); } catch (e) {}
+}
+function alertMaybe(){ tone(520,0,.09,.25); }
+
+/* ---------- 화면 표시 ---------- */
+function show(level, title, sub){
+  el.result.dataset.level = level; el.stage.dataset.level = level;
+  el.rtitle.textContent = title; el.rsub.textContent = sub || "";
+}
+function meReady(){ const me = parseMe(el.name.value, el.apt.value); return me.names.length || me.apt ? me : null; }
+function idleText(){
+  if (scanning) return;
+  if (meReady()) show("none", "준비됐습니다", "스캔 시작을 누르고 라벨을 비추세요.");
+  else show("none", "먼저 위에 주소와 호수를 적으세요", "그다음 아래의 스캔 시작을 누릅니다.");
+}
+function fit(w, h){ el.stage.style.aspectRatio = w + " / " + h; el.stage.style.width = "min(100%, calc(62vh * " + (w/h).toFixed(4) + "))"; }
+function drawBoxes(words, w, h, me){
+  const c = el.boxes; c.width = w; c.height = h;
+  const g = c.getContext("2d"); g.clearRect(0,0,w,h);
+  g.lineWidth = Math.max(3, w/220); g.strokeStyle = "#2fd27a"; g.fillStyle = "rgba(47,210,122,.25)";
+  words.forEach((wd, i) => {
+    if (!wordHit(me, wd.text, words[i-1] && words[i-1].text, words[i+1] && words[i+1].text)) return;
+    const b = wd.bbox, p = g.lineWidth * 2;
+    g.fillRect(b.x0-p, b.y0-p, b.x1-b.x0+2*p, b.y1-b.y0+2*p); g.strokeRect(b.x0-p, b.y0-p, b.x1-b.x0+2*p, b.y1-b.y0+2*p);
+  });
+}
+function report(me, data, w, h, loud){
+  const words = [];
+  (data.blocks || []).forEach(b => (b.paragraphs || []).forEach(p => (p.lines || []).forEach(l => (l.words || []).forEach(x => { if (x.confidence > 25) words.push(x); })))) ;
+  const text = words.length ? words.map(x => x.text).join(" ") : (data.text || "");
+  const r = judge(me, text);
+  drawBoxes(words, w, h, me);
+  const seen = [r.name ? "주소 " + r.name.join(" ") : "", r.apt ? "호수 " + me.apt : ""].filter(Boolean).join(" · ");
+  if (r.level === "found"){ show("found", "찾았습니다! 내 택배", "라벨에서 읽음: " + seen); if (loud) alertFound(); }
+  else if (r.level === "maybe"){ show("maybe", "호수는 맞습니다. 더 가까이", seen + "만 보입니다. 주소가 보이게 라벨을 크게 비춰 보세요."); if (loud) alertMaybe(); }
+  else if (r.level === "same") show("none", "같은 건물, 내 호수는 안 보임", "주소는 맞지만 호수 " + me.apt + " 이(가) 안 보입니다. 다른 집 것이거나 호수가 가려졌습니다.");
+  else if (norm(text).length < 6) show("none", "글자를 찾는 중…", "라벨을 화면에 크게, 똑바로 비추세요.");
+  else show("none", "내 것이 아닙니다", "읽은 글자: " + norm(text).slice(0, 70));
+  return r;
+}
+
+/* ---------- 글자 인식기 (기기 안에서 돌아가며 사진을 밖으로 보내지 않는다) ---------- */
+let workerP = null, ready = false;
+function engine(){
+  if (workerP) return workerP;
+  const base = new URL("vendor/", location.href).href;
+  workerP = (async () => {
+    el.engine.textContent = "글자 인식 내려받는 중…";
+    const w = await Tesseract.createWorker("eng", 1, {
+      workerPath: base + "worker.min.js", corePath: base, langPath: base.replace(/\/$/, ""), workerBlobURL: false, cacheMethod: "none", gzip: false,
+      logger: m => { if (!ready && m.status && m.progress < 1) el.engine.textContent = "글자 인식 준비 중 " + Math.round(m.progress*100) + "%"; }
+    });
+    await w.setParameters({tessedit_pageseg_mode: "11", user_defined_dpi: "200"});
+    ready = true; el.engine.textContent = "글자 인식 준비됨";
+    return w;
+  })();
+  workerP.catch(e => { workerP = null; el.engine.textContent = "글자 인식을 불러오지 못했습니다"; });
+  return workerP;
+}
+async function read(canvas){ const w = await engine(); const r = await w.recognize(canvas, {}, {blocks: true, text: true}); return r.data; }
+window.__read = read;
+
+/* ---------- 실시간 카메라 ---------- */
+let stream = null, scanning = false, lastAlert = 0;
+const work = document.createElement("canvas");
+function stopCam(){
+  scanning = false;
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; el.video.srcObject = null; el.video.hidden = true; el.stage.classList.remove("cam");
+  el.go.textContent = "스캔 시작"; el.go.classList.remove("stop"); el.torch.hidden = true; el.torch.setAttribute("aria-pressed","false"); el.torch.textContent = "손전등 켜기";
+}
+async function startCam(){
+  audio();
+  const me = meReady();
+  if (!me){ show("error", "주소와 호수를 먼저 적으세요", "라벨에 적히는 대로 위 칸에 적습니다."); el.name.focus(); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ camFail(); return; }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:"environment"}, width:{ideal:1920}, height:{ideal:1080}}});
+  } catch (e) { camFail(e); return; }
+  el.photo.hidden = true; el.idle.hidden = true; el.video.hidden = false; el.video.srcObject = stream;
+  try { await el.video.play(); } catch (e) {}
+  el.stage.classList.add("cam"); el.go.textContent = "스캔 멈추기"; el.go.classList.add("stop");
+  const track = stream.getVideoTracks()[0];
+  try { if (track.getCapabilities && track.getCapabilities().torch) el.torch.hidden = false; } catch (e) {}
+  scanning = true; show("none", "글자를 찾는 중…", "라벨을 화면에 크게, 똑바로 비추세요.");
+  loop();
+}
+function camFail(e){
+  stopCam();
+  const gone = e && e.name === "NotFoundError";
+  show("error", gone ? "카메라를 찾지 못했습니다" : "여기서는 카메라를 켤 수 없습니다",
+    "카메라 허용을 묻는 창에서 허용을 눌러야 합니다. 거부했다면 페이지를 새로 열고 다시 허용하세요. 그래도 안 되면 사진 찍어서 찾기를 쓰세요.");
+}
+async function loop(){
+  while (scanning && stream){
+    const v = el.video, vw = v.videoWidth, vh = v.videoHeight;
+    if (!vw){ await new Promise(r => setTimeout(r, 150)); continue; }
+    const k = Math.min(1, 1280 / Math.max(vw, vh)), w = Math.round(vw*k), h = Math.round(vh*k);
+    fit(w, h); work.width = w; work.height = h; work.getContext("2d").drawImage(v, 0, 0, w, h);
+    let data; try { data = await read(work); } catch (e) { stopCam(); show("error", "글자 인식을 불러오지 못했습니다", "인터넷 연결을 확인하고 페이지를 새로 여세요."); return; }
+    if (!scanning) return;
+    const me = meReady() || {names:[], addr:[], apt:""}, now = Date.now(), quiet = now - lastAlert < 2200;
+    const r = report(me, data, w, h, !quiet);
+    if ((r.level === "found" || r.level === "maybe") && !quiet) lastAlert = now;
+    await new Promise(r => setTimeout(r, 60));
+  }
+}
+el.go.addEventListener("click", () => scanning ? (stopCam(), idleText()) : startCam());
+el.torch.addEventListener("click", async () => {
+  if (!stream) return; const on = el.torch.getAttribute("aria-pressed") !== "true";
+  try { await stream.getVideoTracks()[0].applyConstraints({advanced:[{torch:on}]}); el.torch.setAttribute("aria-pressed", String(on)); el.torch.textContent = on ? "손전등 끄기" : "손전등 켜기"; } catch (e) { el.torch.hidden = true; }
+});
+el.beep.addEventListener("click", () => { audio(); alertFound(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden && scanning) { stopCam(); idleText(); } });
+
+/* ---------- 사진 찍어서 찾기 ---------- */
+el.shot.addEventListener("click", () => {
+  audio();
+  if (!meReady()){ show("error", "주소와 호수를 먼저 적으세요", "라벨에 적히는 대로 위 칸에 적습니다."); el.name.focus(); return; }
+  el.file.click();
+});
+el.file.addEventListener("change", async () => {
+  const f = el.file.files && el.file.files[0]; el.file.value = ""; if (!f) return;
+  if (scanning) stopCam();
+  const me = meReady(); if (!me) return;
+  const url = URL.createObjectURL(f), img = new Image();
+  try { await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = url; }); }
+  catch (e) { show("error", "사진을 열지 못했습니다", "다시 찍어 보세요."); return; }
+  const k = Math.min(1, 2200 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.round(img.naturalWidth*k), h = Math.round(img.naturalHeight*k);
+  const c = el.photo; c.width = w; c.height = h; c.getContext("2d").drawImage(img, 0, 0, w, h); URL.revokeObjectURL(url);
+  el.idle.hidden = true; el.video.hidden = true; c.hidden = false; fit(w, h);
+  el.boxes.getContext("2d").clearRect(0, 0, el.boxes.width, el.boxes.height);
+  show("none", "사진을 읽는 중…", "몇 초 걸립니다.");
+  try { report(me, await read(c), w, h, true); }
+  catch (e) { show("error", "글자 인식을 불러오지 못했습니다", "인터넷 연결을 확인하고 페이지를 새로 여세요."); }
+});
+
+idleText();
+engine().catch(() => {});
+</script>
+</body>
+</html>
